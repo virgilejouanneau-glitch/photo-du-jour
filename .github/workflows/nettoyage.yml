@@ -1,0 +1,24 @@
+name: Nettoyage des journaux
+
+# Lancement manuel uniquement : supprime toutes les exécutions passées
+# (et leurs journaux) de ce dépôt, sauf celle en cours.
+on: workflow_dispatch
+
+permissions:
+  actions: write
+
+jobs:
+  nettoyer:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Supprimer les anciennes exécutions
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN: ${{ github.run_id }}
+        run: |
+          gh api --paginate "repos/$REPO/actions/runs?per_page=100" --jq '.workflow_runs[].id' > ids.txt
+          echo "$(wc -l < ids.txt) exécutions trouvées"
+          grep -vx "$RUN" ids.txt | while read id; do
+            gh api -X DELETE "repos/$REPO/actions/runs/$id" > /dev/null && echo "supprimée : $id"
+          done

@@ -1,0 +1,82 @@
+name: Photo du jour
+
+on:
+  schedule:
+    # Trois créneaux chaque matin (heures UTC ; +1 h l'hiver, +2 h l'été à Paris).
+    # GitHub saute parfois un déclenchement : le premier qui passe publie,
+    # les suivants voient que c'est fait et s'arrêtent.
+    - cron: "17 7 * * *"
+    - cron: "47 8 * * *"
+    - cron: "17 10 * * *"
+  workflow_dispatch:         # bouton "Run workflow" pour lancer à la main
+    inputs:
+      test:
+        description: "Mode test (ne publie rien)"
+        type: boolean
+        default: true
+      retro:
+        description: "Générer les légendes des anciens posts (ne publie rien)"
+        type: boolean
+        default: false
+      photos:
+        description: "Mode test : identifiants de photos à analyser, séparés par des virgules (facultatif)"
+        type: string
+        default: ""
+
+permissions:
+  contents: write
+
+concurrency:
+  group: photo-du-jour
+  cancel-in-progress: false
+
+jobs:
+  publier:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GH_PAT: ${{ secrets.GH_PAT }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Installer les dépendances
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq fonts-inter fonts-noto-color-emoji
+          pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+          pip install -r requirements.txt
+
+      - name: Publier la photo du jour
+        env:
+          ALBUM_URL: ${{ secrets.ALBUM_URL }}
+          IG_TOKEN: ${{ secrets.IG_TOKEN }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.test }}
+          RETRO: ${{ github.event_name == 'workflow_dispatch' && inputs.retro }}
+          PHOTOS_TEST: ${{ inputs.photos }}
+        run: python -u publier.py
+
+      - name: Mémoriser la photo publiée
+        run: |
+          git config user.name "photo-du-jour"
+          git config user.email "actions@users.noreply.github.com"
+          git add deja_publiees.json
+          git diff --cached --quiet || (git commit -m "Photo publiée le $(date +%F)" && git push)
+
+      # Facultatif : renouvelle le jeton Instagram chaque jour (s'il existe un secret GH_PAT)
+      - name: Renouveler le jeton Instagram
+        if: env.GH_PAT != '' && github.event_name == 'schedule'
+        continue-on-error: true
+        env:
+          IG_TOKEN: ${{ secrets.IG_TOKEN }}
+          GH_TOKEN: ${{ secrets.GH_PAT }}
+        run: |
+          python publier.py --renouveler "$RUNNER_TEMP/jeton.txt"
+          gh secret set IG_TOKEN < "$RUNNER_TEMP/jeton.txt"
+          rm "$RUNNER_TEMP/jeton.txt"

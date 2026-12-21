@@ -1,0 +1,24 @@
+name: Historique vierge
+
+# Lancement manuel uniquement : remplace l'historique du dépôt par une
+# seule version, identique au contenu actuel (efface les anciennes modifications).
+on: workflow_dispatch
+
+permissions:
+  contents: write
+
+jobs:
+  reecrire:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Repartir d'un historique vierge
+        run: |
+          git config user.name "photo-du-jour"
+          git config user.email "actions@users.noreply.github.com"
+          git checkout -q --orphan propre
+          git add -A
+          git commit -q -m "Photo du jour : version actuelle"
+          git push -f origin propre:main
+          git log --format='%h %an <%ae> %s' origin/main 2>/dev/null || true
